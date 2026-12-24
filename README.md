@@ -15,6 +15,25 @@ cp agents/*.md ~/.claude/agents/
 
 Start a new Claude Code session, then type `/objective <what you want>` or `/objective --resume <slug>`.
 
+## Set up your global instructions first
+
+The skill follows the rules in your global `~/.claude/CLAUDE.md`, and works best when that file covers:
+
+- done means verified, with evidence
+- what to ask you about first, and staying in scope
+- the records each project keeps: TODO, lessons, bug log, decisions, feature map
+- handoff notes between sessions
+
+`progress.md` covers one objective only; it does not replace those records. To set this up, open Claude Code in this
+folder and paste:
+
+> Compare my ~/.claude/CLAUDE.md with setup/CLAUDE.template.md. Tell me what is missing or conflicts, ask me what you
+> need to fill in the parts in angle brackets, and show me the exact changes. Keep everything I already have. Change
+> nothing until I say yes.
+
+A handoff note is only read by the next session if something loads it, such as a SessionStart hook. Ask Claude to set
+one up if you don't have it.
+
 ## Running for days without you
 
 Say "unattended" in the interview and give a limit in hours and in dollars. Then:

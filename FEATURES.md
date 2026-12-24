@@ -15,3 +15,4 @@ Edit on `main`. Opened by typing `/objective` in Claude Code.
 | Alerts | `skills/objective/runner.py` | `alert`, `TOAST` |
 | Scheduled task | `skills/objective/runner.py` | `install_task` |
 | Runner tests | `tests/test_runner.py` | `RunnerTest` |
+| Global instructions starter | `setup/CLAUDE.template.md` | `## Records every project keeps` |
