@@ -1,6 +1,6 @@
 ---
 name: objective
-description: Hand Claude an objective, not a task (Rule 4 from "How Anthropic Engineers ACTUALLY Automate Their Work"). Drafts the checklist of what done looks like, red-teams it, interviews Greg to compile it into a specific testable punch list (the contract, frozen by hash after approval), executes the work, has an independent objective-evaluator agent grade the result against the punch list with real tool access, and has an objective-proof agent drop verifiable proof (screenshots, command outputs) into C:/Automation/Claude/proof/. Supports --resume SLUG to continue an approved punch list unattended. Use ONLY when Greg explicitly types /objective, optionally followed by the objective text or --resume SLUG.
+description: Hand Claude an objective, not a task (Rule 4 from "How Anthropic Engineers ACTUALLY Automate Their Work"). Drafts the checklist of what done looks like, red-teams it, interviews Greg to compile it into a specific testable punch list (the contract, frozen by hash after approval), executes the work, has an independent objective-evaluator agent grade the result against the punch list with real tool access, and has an objective-proof agent drop verifiable proof (screenshots, command outputs) into C:/Automation/Claude/proof/. Supports --resume SLUG to continue an approved punch list, and unattended runs over several days within a time and spending limit. Use ONLY when Greg explicitly types /objective, optionally followed by the objective text or --resume SLUG, or when runner.py starts it with --resume SLUG --auto.
 ---
 
 # /objective: Contract, Evaluator, Proof
@@ -105,6 +105,68 @@ the contract, which is always Greg's.
   laptop). For any other customer's data, ask Greg before the first GPT call and write the answer in gpt-status.md;
   without a yes, skip the GPT reviews and say so in the receipt.
 - If GPT does not answer, try once more, then carry on without that review and say so in the receipt.
+
+## Progress file (every run)
+
+`progress.md` sits beside punchlist.md and is what a new session starts from, so keep it true at all times. Write it
+at approval, then update it after each finished piece, before any long command or evaluation, and before ending a turn:
+
+```markdown
+State: working
+Next: <the exact next action, with file paths>
+
+## Done
+- <piece> | <punch items> | <commit or files> | <check run and what it printed>
+
+## Know before continuing
+- <decision made and why, approach that failed, things half done or running>
+```
+
+`State:` is the first line and is one of `working`, `needs-greg: <the question in one line>`, or
+`finished: <the receipt's counts>`. Set `finished` only after the receipt and Phase 6, also when the run ends in FAIL.
+Keep the file under 15 KB: shorten finished pieces, never the "Know" list.
+
+**It does not replace the project's own records.** Every CLAUDE.md rule still applies during a run. progress.md covers
+this one objective; keep the project's TODO, lessons or best-practices file, BUGLOG, DECISIONS, FEATURES, HOURS and the
+handoff note as CLAUDE.md or the project says, and point to them instead of copying them. An open item that outlives
+the objective goes in the project's TODO. If a criterion limits which files may change, list those records in it, so
+that keeping them is not a violation.
+
+## Running unattended
+
+`runner.py` starts a worker session (`/objective --resume <slug> --auto`) for each run Greg enabled, one at a time,
+checked every 15 minutes by the Windows task "Objective runner". It checks the contract against the approved hash,
+stops at the time or spending limit, stops after 3 sessions in a row that leave progress.md unchanged, waits out usage
+limits, and shows a desktop alert when the run finishes or needs Greg.
+
+**Handing over** (an attended session, after Greg's approval and his two limits):
+
+```
+py "$HOME/.claude/skills/objective/runner.py" enable <punchlist.md> --project <root> --hours <N> --usd <N>
+```
+
+Check the task exists (`schtasks /query /tn "Objective runner"`); if not, `runner.py install-task` after Greg's yes.
+Tell Greg what will need him: the worker has no connectors (Slack, mail, Notion), and anything the permission check
+would ask about is refused. Then END the turn. From here the worker owns the files; this session does not touch them.
+
+**A worker session (`--auto`)**
+- `--auto` is never approval. If the contract is not approved or the hash differs, change nothing and end.
+- Read progress.md first and continue from `Next:`. Check that the last piece is really there before building on it.
+- Nobody can answer. If only Greg can decide, set `State: needs-greg: <question>`, put the options under "Know before
+  continuing", and end. First finish any other punch items that do not depend on the answer. A refused permission is
+  the same: never look for a way round it.
+- Where CLAUDE.md says to ask for `/clear`, bring progress.md and the handoff note up to date and end the session
+  instead; the runner starts a fresh one. Start no `/clear` timer.
+- Ending the turn ends the session and anything it left in the background, so wait for commands and agents.
+- The 4 evaluation loops are for the whole run, not per session. Count the rounds in the Evaluation log.
+- Do not change the limits, the runner or the installed skill. In Phase 6, write lessons about the skill in
+  `## Lessons` as proposals for Greg.
+
+**When Greg comes back** (`/objective --resume <slug>` in his own session): run `runner.py status` first. If the run is
+listed and not finished, `runner.py pause <slug>` before touching anything, which also stops its worker. Get his answer,
+write it in progress.md, set `State: working`, then `runner.py continue <slug>` (add `--hours N` or `--usd N` only if
+he gives more) and end the turn. If the contract changed with his approval, use `enable` again instead: it starts
+fresh limits, so ask for them.
 
 ## Phase 1: Contract (draft, red-team, then interview)
 
@@ -230,6 +292,10 @@ the contract, which is always Greg's.
 
    Report where the punch list is and how to resume. Never self-approve.
 
+9. **Hand over to the runner, if Greg wants it to run without him.** Ask in the interview: attended or
+   unattended, and if unattended, how many hours and how many dollars at most. He names both numbers; offer a
+   suggestion but never fill them in. After approval and the Phase 2 access audit, follow "Running unattended".
+
 ### Resume (`/objective --resume <slug>`)
 
 Locate `objectives/<slug>/punchlist.md` (project root first, then
@@ -237,7 +303,8 @@ Locate `objectives/<slug>/punchlist.md` (project root first, then
 resume IS the human approval: if Status is `awaiting-approval`, set it to
 `contract-approved` and stamp Contract-SHA256 now (step 7). If the file has
 a hash already, verify it with contract_sha.py before proceeding; on
-mismatch, stop and show Greg the drift. Read gpt-status.md and do any GPT
+mismatch, stop and show Greg the drift. With `--auto`, or if `runner.py status` lists this run, follow "Running
+unattended" first. Read progress.md, then gpt-status.md and do any GPT
 review not yet resolved. Then continue at Phase 2 (or Phase
 4 if Status is already `in-progress` and the work looks complete).
 
@@ -297,7 +364,7 @@ Record the audit result in the `## Access audit` section of punchlist.md.
 
 Do the work in the main session, at whatever scale it needs (direct edits,
 subagents, task file). Update punchlist.md Status to `in-progress`. Follow all
-global rules (simplicity first, surgical changes, no em-dashes).
+global rules (simplicity first, surgical changes, no em-dashes). Update progress.md after each finished piece.
 
 When the builder is a subagent, check its brief against the contract's own
 git and process rules before sending it. A brief that asked for checkpoint
@@ -339,7 +406,7 @@ Spawn the `objective-evaluator` agent (Agent tool, subagent_type
 - the absolute path to punchlist.md
 - the project root path
 - any run instructions it needs (e.g. dev server URL, test command)
-- the line "Do not open gpt-review.md or gpt-status.md"
+- the line "Do not open gpt-review.md, gpt-status.md or progress.md"
 - its own named scratch subfolder (builder, each evaluator round and the
   proof agent each get a different one; a shared scratchpad let an evaluator
   overwrite a builder file, everything-works-together WP9, 2026-09-25)
@@ -416,3 +483,4 @@ After the receipt, one quick pass, then stop:
 3. Append one line per lesson to the punch list's `## Lessons` section
    (even if the lesson also went to lab-notes), so the objective dir is
    self-contained.
+4. Set progress.md to `State: finished: <counts>`. Nothing may be left to do after this line is written.

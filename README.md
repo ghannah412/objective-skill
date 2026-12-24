@@ -15,6 +15,25 @@ cp agents/*.md ~/.claude/agents/
 
 Start a new Claude Code session, then type `/objective <what you want>` or `/objective --resume <slug>`.
 
+## Running for days without you
+
+Say "unattended" in the interview and give a limit in hours and in dollars. Then:
+
+```
+py "$HOME/.claude/skills/objective/runner.py" install-task   # once per computer: checks every 15 minutes
+py "$HOME/.claude/skills/objective/runner.py" status
+py "$HOME/.claude/skills/objective/runner.py" pause <slug>
+py "$HOME/.claude/skills/objective/runner.py" continue <slug> --hours 24 --usd 50
+```
+
+- You get a desktop alert when a run finishes or needs you. All alerts are also in `~/.claude/objective-runs/runner.log`.
+- It works only while you are signed in to Windows, the computer is on and online.
+- Dollars are Claude's own estimate of what a session's usage would cost. On a subscription it counts against your usage
+  limits. GPT reviews are not counted.
+- A worker can do what auto permission mode allows. It has no connectors, and anything that would ask you is refused.
+
+Tests, which use a stand-in for Claude and cost nothing: `py tests/test_runner.py`
+
 ## What it needs
 
 - Windows with Git Bash and Python (`py`).

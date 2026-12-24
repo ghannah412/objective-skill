@@ -9,3 +9,9 @@ Edit on `main`. Opened by typing `/objective` in Claude Code.
 | Contract freeze hash | `skills/objective/contract_sha.py` | `contract_sha` |
 | Independent grading | `agents/objective-evaluator.md` | `Step 0`, `## Method` |
 | Proof package | `agents/objective-proof.md` | `INDEX.md` |
+| Progress file | `skills/objective/SKILL.md` | `## Progress file` |
+| Unattended runs: rules | `skills/objective/SKILL.md` | `## Running unattended` |
+| Unattended runs: resume, limits, no second copy | `skills/objective/runner.py` | `tick`, `reason_to_stop`, `work`, `only_one`, `worker_alive` |
+| Alerts | `skills/objective/runner.py` | `alert`, `TOAST` |
+| Scheduled task | `skills/objective/runner.py` | `install_task` |
+| Runner tests | `tests/test_runner.py` | `RunnerTest` |
