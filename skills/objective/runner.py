@@ -2,9 +2,9 @@
 """Keeps approved /objective runs going unattended, within a time and spending limit.
 
 A Windows scheduled task calls `tick` every 15 minutes. Each tick starts one worker session at a time for runs that
-Greg enabled, waits for it, and shows a desktop alert when a run finishes or needs him.
+the user enabled, waits for it, and shows a desktop alert when a run finishes or needs them.
 
-  runner.py enable <punchlist.md> --project <root> --hours N --usd N    Greg's yes to an unattended run
+  runner.py enable <punchlist.md> --project <root> --hours N --usd N    the user's yes to an unattended run
   runner.py pause <slug>                       stop the worker and hold the run
   runner.py continue <slug> [--hours N] [--usd N]    carry on, with any extra time or money added
   runner.py status
@@ -328,7 +328,7 @@ def enable(a):
 
 
 def pause(slug):
-    run = update(slug, enabled=False, stopped="paused by Greg")
+    run = update(slug, enabled=False, stopped="paused by the user")
     kill_worker(run)
     for _ in range(60):
         if not worker_alive(load(slug)):
@@ -377,7 +377,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
   -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName '{TASK}' -Action $action -Trigger $trigger -Settings $settings -Force `
   -Description 'Resumes approved, unfinished /objective runs within their limits' | Out-Null""")
-    print(f"Task '{TASK}' runs every 15 minutes while Greg is signed in to Windows")
+    print(f"Task '{TASK}' runs every 15 minutes while the user is signed in to Windows")
 
 
 def main():
@@ -397,7 +397,7 @@ def main():
         sub.add_parser(name)
     a = parser.parse_args()
     if os.environ.get(WORKER_ENV) and a.do != "status":
-        sys.exit("A worker session may not change its own run. Set State to needs-greg instead.")
+        sys.exit("A worker session may not change its own run. Set State to needs-user instead.")
     if getattr(a, "slug", None) and not run_file(a.slug).exists():
         sys.exit(f"No unattended run named {a.slug}")
     if a.do == "enable":

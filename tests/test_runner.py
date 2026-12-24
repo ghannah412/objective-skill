@@ -25,7 +25,7 @@ def say(text, error=False, cost=0.5):
     print(json.dumps({'type': 'result', 'is_error': error, 'result': text, 'total_cost_usd': cost}))
 if mode == 'progress': progress.write_text(progress.read_text() + 'step\n'); say('did a step')
 if mode == 'finish': progress.write_text('State: finished: 3 of 3 PASS\n'); say('done')
-if mode == 'ask': progress.write_text('State: needs-greg: which colour?\n'); say('asked')
+if mode == 'ask': progress.write_text('State: needs-user: which colour?\n'); say('asked')
 if mode == 'idle': say('nothing')
 if mode == 'limit': say("You've hit your session limit", True, 0)
 if mode == 'hang': time.sleep(120)
