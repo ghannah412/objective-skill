@@ -1,0 +1,418 @@
+---
+name: objective
+description: Hand Claude an objective, not a task (Rule 4 from "How Anthropic Engineers ACTUALLY Automate Their Work"). Drafts the checklist of what done looks like, red-teams it, interviews Greg to compile it into a specific testable punch list (the contract, frozen by hash after approval), executes the work, has an independent objective-evaluator agent grade the result against the punch list with real tool access, and has an objective-proof agent drop verifiable proof (screenshots, command outputs) into C:/Automation/Claude/proof/. Supports --resume SLUG to continue an approved punch list unattended. Use ONLY when Greg explicitly types /objective, optionally followed by the objective text or --resume SLUG.
+---
+
+# /objective: Contract, Evaluator, Proof
+
+Implements the three-part scaffolding from the Anthropic engineers video
+(vault: `wiki/analyses/How Anthropic Engineers ACTUALLY Automate Their Work 2026-07-16.md`):
+
+1. **Contract**: agree on what "done" looks like BEFORE any work. Granular
+   criteria mean the agent knows exactly which line to fix; vague criteria
+   mean the generator shrugs. The contract is red-teamed before approval and
+   frozen by hash after it.
+2. **Evaluator**: a SEPARATE agent grades the work by actually running the
+   checks. A model cannot honestly grade its own output (you do not let an
+   employee write their own review).
+3. **Proof**: a receipt with evidence. Explicit counts, screenshots, command
+   outputs, filed under C:/Automation/Claude/proof/. Proof is collected
+   on FAIL too, not just PASS.
+
+```
+  /objective <OBJECTIVE>                /objective --resume <slug>
+        |                                     |
+        v                                     |
+  PHASE 1: CONTRACT                           |
+  draft done-checklist --> RED-TEAM agent     |
+    --> interview Greg --> punchlist.md      |
+    --> freeze: Contract-SHA256 stamped       |
+        (human gate: Greg approves;          |
+         unattended: print receipt,           |
+         stop; resume = the approval)         |
+        |                                     |
+        v                                     v
+  PHASE 2: ACCESS AUDIT  <--------------------+
+  for each punch item: can the evaluator actually
+  run its verify step? fix or flag gaps
+        |
+        v
+  PHASE 3: EXECUTE
+  main session does the work (minimum viable worker)
+        |
+        v
+  PHASE 4: EVALUATE          <-- objective-evaluator agent
+  hash check first, then runs every verify step,
+  PASS/FAIL/NEEDS_HUMAN per item
+        |
+   FAIL | (fix the WORK, never the contract;
+        |  re-evaluate, max 4 loops, then stop
+        |  and report to Greg)
+   PASS v
+  PHASE 5: PROOF             <-- objective-proof agent
+  screenshots + outputs --> C:/Automation/Claude/proof/<slug>/
+  (also runs after a final FAIL, as failure evidence)
+        |
+        v
+  RECEIPT to Greg: counts, NEEDS_HUMAN checklist, proof path
+    --> print receipt in terminal (every run)
+        |
+        v
+  PHASE 6: LESSONS (self-healing pass, same turn)
+```
+
+## GPT reviews along the way (Greg, 2026-12-23)
+
+GPT reviews every objective as it goes, in one conversation that remembers the earlier reviews. Claude asks; Greg
+carries nothing. Write the message to a scratch file, then in Bash with a 600000 ms timeout:
+
+```
+py -3.13 C:/Align/Organization/ask_gpt.py --folder <project root> --keep <objective dir>/gpt-review.md < message.txt
+```
+
+`gpt-review.md` sits beside punchlist.md. It holds the conversation id and every message and answer, so the same
+command carries on after a `/clear` or a `--resume`. For a review that needs longer than 9 minutes, add
+`--minutes 25` and run it in the background with a longer outer timeout. One GPT call at a time per objective: read
+its answer and deal with it before the next review or any evaluation.
+
+**Keep `gpt-status.md` beside it**, one line per review point: what it covers, due / asked / answered / resolved / skipped (resolved = every point fixed or answered), how many
+faults were real, what is still disagreed, why if skipped. Write the line when the review becomes due, not after.
+Before every evaluation, and first thing on a `--resume`, read it with the end of gpt-review.md, and finish
+anything not yet resolved or skipped. The receipt is built from it.
+
+**When to ask** (each is one review point):
+1. The draft checklist, before Greg's interview (Phase 1 step 4).
+2. Each finished piece of work in Phase 3: a group of punch items that stands on its own. Not every edit.
+3. All of it, before the first evaluation.
+4. The fix after a failed evaluation round, before the next round.
+5. Any time you are stuck or choosing between two designs.
+
+**What to send:** the objective and the draft checklist the first time. In the first message after Greg approves, the
+punchlist.md path, telling GPT to read it because the interview may have changed it. After that, the punch items this piece
+covers, the files changed (or the git range), what was run and what it printed, and what you are unsure of. Ask for
+faults that matter, each with an example that fails or a check that can be repeated, and for "no faults" if there
+are none. GPT can read the project but not change it or see anything outside this conversation.
+
+**What to do with the answer:** check each point yourself. Fix the real ones and say so in the next message; answer
+the wrong ones with evidence. Ignore invented extremes that no real use would meet. At most 5 messages on one review
+point; still disagreeing after that, note both sides in gpt-status.md for the receipt and carry on, unless it changes
+the contract, which is always Greg's.
+
+**Limits:**
+- GPT's answer is advice. It never approves the contract, never replaces the objective-evaluator, and never
+  reaches the evaluator: not in its prompt, not in punchlist.md.
+- Customer data: this sends project files to GPT. Greg has cleared some customer folders (the list is on the work
+  laptop). For any other customer's data, ask Greg before the first GPT call and write the answer in gpt-status.md;
+  without a yes, skip the GPT reviews and say so in the receipt.
+- If GPT does not answer, try once more, then carry on without that review and say so in the receipt.
+
+## Phase 1: Contract (draft, red-team, then interview)
+
+1. Take the objective from the arguments. If `/objective` was typed with no
+   objective, ask Greg for it in one message. If the argument is
+   `--resume <slug>`, skip to **Resume** below.
+2. Create a slug: lowercase, hyphens, no dates (e.g. `rebuild-landing-page`), and
+   its objective directory (step 6 says where).
+3. DRAFT the done-checklist yourself first: 8-20 candidate criteria covering
+   functionality, quality, edge cases, and delivery. Every criterion must be
+   binary (pass or fail, no "mostly works") and testable by a concrete action
+   (a command to run, a file to check, a page to load, a number to count).
+   Structural requirements for the draft:
+   - **At least one live end-to-end item, and it must be falsifiable.** One
+     criterion must exercise the real system through the real consumer (a
+     live Slack post arriving, a real inbox scan over real mail, the emitted
+     file loading in the actual downstream tool), not a fixture or a parse
+     check. Lab-notes canon: a test that only proves the artifact parses
+     proves nothing about whether it is right, and load-bearing false
+     positives surface only on live runs. The live item must ALSO state how
+     the test is proven capable of failing, asserted in the same punch item:
+     for a presence test, a paired CONTROL run with the artifact removed that
+     fails the identical check; for a scanner, finding a deliberately planted
+     instance first. A live test with no control is the worst item on a punch
+     list, because it launders a green result. Caught in the wild: a criterion
+     reading "a headless run invokes the skill and the reply contains the
+     value equation terms" passes identically with the skill directory
+     deleted, since any model recites that from training data.
+   - **Freeze outcomes, not implementation constants.** When the red team
+     proposes a numeric UI proxy (font size in px, a colour, a margin), write
+     the criterion as the outcome it stands for (legible when projected at
+     1440x900, judged by the evaluator from a screenshot) and keep the number
+     as guidance in the verify text, not as the pass condition. A frozen CSS
+     value forces a global change to satisfy the letter of the contract.
+   - **Freeze selection rules, not guessed instances, when the data does not
+     exist yet.** If a verify step's premise depends on numbers the work will
+     produce, write the rule ("an element quoted in the doc that moves more
+     than 5 points"), not a named instance with an asserted value. Caught in
+     the wild (customer-qa-review, 2026-09-26): a control named one element
+     and asserted a 5-point move; the measured move was 4.49, so a correct
+     result failed on a contract defect only Greg could amend.
+   - **At least one negative criterion.** Something that must NOT happen
+     (no token leaks in the proof package, no writes outside the target dir,
+     second run creates 0 new rows).
+   - **A path allowlist names the wiring, not just the feature files.** If a criterion limits
+     which files a change may touch, list every file a feature of that kind must touch to work
+     end to end (IPC handlers, preload bridges, type declarations, stylesheets), as hunks if shared.
+     Caught in the wild (engineer-iq-beta S1, 2026-10-01): D1 omitted `ipc.cjs`, `preload.cjs` and
+     `vite-env.d.ts`, so the first package needed Greg to re-open the gate for a new channel.
+   - **A hands-off criterion over files the builder doesn't own says who must not change them.**
+     Write "the builder changes none of X (hash diff; any change attributed to someone else is
+     listed with the evidence)", not "X is unchanged". Caught in the wild (ccn-backup-review P14,
+     2026-10-20): 20 decks the builder never touched were deleted by someone else, so P14 failed
+     both rounds on an action outside the builder's control and only Greg could close it.
+   - **Idempotency, when pipeline-shaped.** If the objective builds anything
+     that ingests, syncs, or uploads: include "run twice, second run shows 0
+     new" as a candidate criterion.
+4. RED-TEAM the draft before showing it to Greg. Spawn a fresh
+   `general-purpose` agent (run_in_background false) whose prompt contains
+   ONLY the objective text and the draft checklist, with this task: "Write
+   the most plausible scenario in which every one of these criteria passes
+   and Greg is still unhappy with the result. Then list which criteria are
+   weak (passable without the objective being met, unverifiable as written,
+   or measuring a proxy instead of the outcome) and propose a sharper verify
+   step for each." Fold its findings into the draft: tighten weak verify
+   steps, add missing criteria. Note in punchlist.md that the red-team pass
+   ran and what it changed (one line). Send GPT the same task with the draft checklist in the message
+   (review point 1 above; punchlist.md doesn't exist yet) and fold in what holds up.
+5. INTERVIEW Greg to compile it into the punch list. Use AskUserQuestion in
+   batches (max 4 questions per call, 1-3 calls). Ask only what changes the
+   contract: scope boundaries, measurable thresholds, what proof they want,
+   what is explicitly OUT of scope. Do not ask what you can decide yourself.
+6. Write the contract to `objectives/<slug>/punchlist.md` under the current
+   project root (create the dir). If cwd is not a project, use
+   `C:/Automation/Claude/objectives/<slug>/`. Format:
+
+   ```markdown
+   # Punch List: <objective>
+   Created: <date from datetime.now(), never the narrative date>
+   Status: awaiting-approval | contract-approved | in-progress | evaluated-pass | evaluated-fail
+   Contract-SHA256: <stamped at approval, see step 7>
+
+   ## Contract
+   - [ ] P1. <criterion, binary> | verify: <exact command / check / URL> | proof: <artifact>
+   - [ ] P2. ...
+
+   ### Out of scope
+   - <explicit exclusions from the interview>
+   (level 3, inside `## Contract`: contract_sha.py hashes only up to the
+   next `## ` heading, so a level-2 Out of scope would sit outside the
+   freeze. Found by WP14 of everything-works-together, 2026-09-26.)
+
+   ## Access audit
+   (Phase 2 findings)
+
+   ## Evaluation log
+   (evaluator appends dated verdict tables here)
+
+   ## Lessons
+   (Phase 6 appends here)
+   ```
+
+7. **Approval and freeze.** Show Greg the final punch list and get an
+   explicit OK before executing. This is the one hard human gate. On OK:
+   set Status to `contract-approved` and stamp the freeze hash:
+
+   ```
+   py "$HOME/.claude/skills/objective/contract_sha.py" <punchlist.md>
+   ```
+
+   Write the output into the `Contract-SHA256:` line. From this moment the
+   `## Contract` and `## Out of scope` sections are FROZEN: if evaluation
+   later reveals a criterion is genuinely wrong (not merely failing), stop
+   and re-open the gate with Greg; never edit the contract silently. The
+   evaluator recomputes this hash and fails the whole run on drift.
+
+8. **Unattended runs** (`claude -p`, Task Scheduler, Linear agent): stop after
+   writing the punch list with Status `awaiting-approval`. Post the full
+   punch list where Greg will see it (terminal output here):
+
+   (Slack push is not configured on this machine. Skip it and
+   report in the terminal instead.)
+
+   Report where the punch list is and how to resume. Never self-approve.
+
+### Resume (`/objective --resume <slug>`)
+
+Locate `objectives/<slug>/punchlist.md` (project root first, then
+`C:/Automation/Claude/objectives/<slug>/`). Greg explicitly invoking
+resume IS the human approval: if Status is `awaiting-approval`, set it to
+`contract-approved` and stamp Contract-SHA256 now (step 7). If the file has
+a hash already, verify it with contract_sha.py before proceeding; on
+mismatch, stop and show Greg the drift. Read gpt-status.md and do any GPT
+review not yet resolved. Then continue at Phase 2 (or Phase
+4 if Status is already `in-progress` and the work looks complete).
+
+Before building, and again before staging, check that no other session is editing the same tree:
+`ListAgents` for a busy session on the same repo, and modification times on the package's files
+against your own edits. Two builders on one package overwrite each other's files silently (caught
+in engineer-iq-beta S1, 2026-10-01: a second session rewrote the grader's prompt and the access audit
+mid-build). If one is found, stop and ask Greg which session carries on.
+
+## Phase 2: Access audit
+
+Before executing, audit that the EVALUATOR will be able to run every verify
+step (the video: "audit my system... to make sure the agent has all the
+necessary access to evaluate final products"):
+
+- File checks: paths readable from this machine?
+- CLI checks: `gws auth status`, `mgc` reachable, git remotes, etc. as needed
+  by the verify steps. Follow lab-notes canon (interpreter pinning, OAuth rot).
+- Browser/screenshot checks: Playwright available for web UIs
+  (`npx playwright --version`); a PowerShell screen capture for desktop windows. Note that
+  the evaluator can judge visuals itself (it screenshots and Reads the image),
+  so a visual criterion IS evaluator-checkable when Playwright works.
+- Run every verify COMMAND once under the shell the evaluator will actually use
+  (the Bash tool here is Git Bash, not zsh; the example below is from another machine) and confirm it produces a non-vacuous
+  result on a planted positive. Caught in the wild: `grep --include=*.ts`
+  unquoted aborts under zsh with "no matches found" and a trailing `| wc -l`
+  prints 0, a clean-looking scan that never ran. Quote the globs or prefix
+  `bash -c`. Do this BEFORE the freeze; a verify step fixed after the freeze
+  re-opens the gate.
+- Every verify command that writes artifacts (recordings, screenshots, result
+  files) needs an output-directory option, or each evaluator round overwrites
+  the builder's proof with its own run. Caught in the wild:
+  front-door-merge-and-narration, 2026-09-26, three evaluator rounds of
+  back-up-and-restore around `check_voice_live` and `check_flythrough`.
+- A criterion graded on the person's REAL data ("one real example of each", "the real store")
+  needs that data to exist before the first evaluation. Check it in the audit, and if it is missing,
+  ask the person to create it while you build, not after a FAIL. Caught in the wild
+  (engineer-iq-beta S2, 2026-10-01): Greg's record had no notebook card; round 1 failed on data alone.
+- A "nothing changed vs a baseline" criterion must be checked against the live tree BEFORE the freeze.
+  If the baseline was taken earlier (by another session, an hour ago), files may already be gone or
+  changed by someone else; then re-baseline at freeze time or ask Greg, so the item grades this run's
+  work and not someone else's tidy. Caught in the wild (ccn-finish-overnight, 2026-10-19): 20 root decks
+  deleted 25 minutes before the session started failed P15 in all four rounds.
+- A criterion that fixes a method (a pricing basis, a count rule) must be checked against the
+  project's decisions on file before the freeze; one written from a reviewer's finding contradicted a
+  recorded decision and cost a round (ccn-finish-overnight P8, priced per circuit-mile vs Eithar's
+  line-mile rule; fixed by reporting both).
+- Anything the evaluator cannot reach: fix it now if cheap, otherwise rewrite
+  that punch item's verify step to something checkable, or flag it to Greg.
+  A punch item with an unrunnable verify step is not a contract item.
+  Rewriting a verify step after the freeze requires re-opening the gate
+  (show Greg, re-stamp the hash); prefer fixing access over rewriting.
+
+Record the audit result in the `## Access audit` section of punchlist.md.
+
+## Phase 3: Execute
+
+Do the work in the main session, at whatever scale it needs (direct edits,
+subagents, task file). Update punchlist.md Status to `in-progress`. Follow all
+global rules (simplicity first, surgical changes, no em-dashes).
+
+When the builder is a subagent, check its brief against the contract's own
+git and process rules before sending it. A brief that asked for checkpoint
+commits under a contract saying "commits land only after PASS" cost a round
+and a ruling from Greg (everything-works-together WP9, 2026-09-25). Write
+commit rules as "nothing lands on main before PASS; checkpoint commits on the
+package branch are allowed".
+
+Ask GPT for a review each time a piece is finished, and once more on the whole before the first evaluation
+(see "GPT reviews along the way").
+
+Before the FIRST evaluation, have the builder do a strict self-read: every
+criterion's exact words against its own evidence, clause by clause ("each",
+"every", "afterwards"), fixing anything that passes only on a generous
+reading, and every doc claim re-checked against the tree. Fresh evaluators
+grade afresh and read more strictly each round, so items passed in round 1
+fail in round 3. WP14 of everything-works-together (2026-09-26) spent all 4
+rounds this way and blocked at 26/28 on a harness cleanup clause and a bug
+entry claiming a fix the code did not have. Also: a harness's own "nothing
+left behind" line must re-check the world (list the folder), never its own
+bookkeeping list of what it made. A doc claim about code *outside* the
+package ("WP2's harness still does X", "readers default Y") is the easiest to
+write from memory and the hardest to see as wrong: open that file before
+writing the sentence. WP7 (2026-09-28) spent rounds 3 and 4 on exactly two
+such sentences after everything else passed.
+A criterion graded by a seeded sample the evaluator names ("10 models by a random draw") is
+graded on a new sample every round, so the builder's own passing draw proves little: sweep the
+whole population with a check independent of the code under test (raw source, not the parser's
+own normalisation) before the first evaluation. dynamic-model-tuner P4 (2026-10-08) failed rounds
+2 and 3 on two different parser faults that each round's fresh draw happened to hit. Likewise a
+harness's own clip, clamp or "events present" check passing must be shown to fail on the defect
+it guards (a mutant or a planted case), or it may be passing for the wrong reason.
+
+## Phase 4: Evaluate (independent agent)
+
+Spawn the `objective-evaluator` agent (Agent tool, subagent_type
+`objective-evaluator`, run_in_background false) with a prompt containing ONLY:
+
+- the absolute path to punchlist.md
+- the project root path
+- any run instructions it needs (e.g. dev server URL, test command)
+- the line "Do not open gpt-review.md or gpt-status.md"
+- its own named scratch subfolder (builder, each evaluator round and the
+  proof agent each get a different one; a shared scratchpad let an evaluator
+  overwrite a builder file, everything-works-together WP9, 2026-09-25)
+
+Do NOT include a summary of the work you did or any claim that items pass;
+the evaluator must grade from evidence, not from your word. It verifies the
+contract hash first, then returns a per-item verdict table (PASS / FAIL /
+NEEDS_HUMAN) and appends it to the Evaluation log.
+
+- **HASH_MISMATCH**: the contract changed after approval. Stop immediately
+  and report to Greg; this is never fixed by re-stamping.
+- **Any FAIL**: fix the failed WORK items (never the contract), have GPT
+  review the fix, re-spawn the evaluator. Max 4 loops (mirrors MAX_ITERATIONS in Workspace .env; keep in lockstep), then stop and report the failing items to Greg
+  with the evaluator's evidence. Run Phase 5 anyway so the failure report
+  carries evidence.
+  Fix each FAIL as a defect CLASS, not a site: brief the fixer to sweep every
+  sibling (all tools, all docs) for the same defect and list extra instances.
+  The evaluator probes deeper each round, so site-only fixes just move the
+  failure to the next round (WP1 of everything-works-together, 2026-09-24:
+  SSPP's partial-PASS and silent-refusal fixed in round 1 resurfaced in IDV,
+  SAPP and PSAS in round 2, spending a loop).
+  An intermittent FAIL is not fixed because the next few runs pass: prove the
+  mechanism with a throwaway spike that makes it happen on demand, then fix
+  that, and only then write "fixed" in a bug log. Evaluators run a check
+  several times on a shared, loaded machine; WP7's T18 passed the builder's
+  runs twice after a guessed fix and failed the evaluator's in two rounds.
+- **NEEDS_HUMAN items do not block.** They are excluded from the PASS/FAIL
+  gate and surfaced in the receipt as an explicit checklist for Greg, with
+  the exact manual check each one needs.
+- **All gradeable items PASS**: proceed to Phase 5.
+
+## Phase 5: Proof (independent agent)
+
+Spawn the `objective-proof` agent with: punchlist.md path, project root, and
+the slug. It collects evidence per punch item (screenshots via Playwright or
+PowerShell screen capture, command outputs, file listings) into `C:/Automation/Claude/proof/<slug>/`
+with an `INDEX.md` mapping each punch item to its proof file.
+
+Run this phase after a final FAIL too (4 loops exhausted): the same evidence
+that would prove success is what Greg needs to judge the failure. INDEX.md
+marks the run outcome either way.
+
+## Receipt
+
+Final message to Greg, explicit counts always:
+
+- "X of Y punch items PASS" (and which failed, if any)
+- NEEDS_HUMAN checklist: each item with the exact manual check Greg must do
+- Path to punchlist.md and to `C:/Automation/Claude/proof/<slug>/`
+- Evaluation loop count (e.g. "passed on evaluation round 2")
+- GPT reviews: how many, how many faults were real, anything still disagreed, any review skipped and why
+
+If any Phase was skipped or degraded, say so explicitly. Never claim done
+without an evaluator PASS on record.
+
+**Print this receipt in the terminal** in every run (attended or unattended).
+
+(Slack push is not configured on this machine. Skip it and
+report in the terminal instead.)
+
+## Phase 6: Lessons (self-healing, same turn)
+
+After the receipt, one quick pass, then stop:
+
+1. Any punch item that failed on round 1 for a SYSTEMIC reason (wrong
+   interpreter, OAuth rot, TCC, a verify step that passed for the wrong
+   reason, a red-team miss) gets recorded per the Self-Healing rule: extend
+   the matching canonical lab-notes rule, or fix the script/skill directly.
+   A failure specific to this objective's code is not a lesson; a failure
+   the NEXT /objective run would also hit is.
+2. If the lesson is about THIS skill (a phase that misfired, a gap in the
+   red-team prompt, an access-audit blind spot), edit this SKILL.md or the
+   agent files now.
+3. Append one line per lesson to the punch list's `## Lessons` section
+   (even if the lesson also went to lab-notes), so the objective dir is
+   self-contained.
