@@ -1,12 +1,15 @@
 # /objective
 
 A Claude Code skill: hand Claude an objective instead of a task. It asks you questions until it can
-say back what you want and you agree, turns that into a testable punch list, freezes it by hash, does the work, has a separate agent grade it, and files proof.
+say back the outcome and goals you want and you agree. It asks if you
+created a plan with Fable, suggests one if not (it can plan with Opus instead), and tells you how long the work
+should take. It turns that into a testable punch list, freezes it by hash, does the work on Opus, has a separate agent
+grade it, and files proof.
 
 ## What it needs
 
 - Windows with Git Bash and Python (`py`).
-- Claude Code.
+- Claude Code with Opus. Fable is suggested for the plan, not required.
 - Playwright, for screenshots of web pages.
 - Two fixed folders, which it creates: `C:/Automation/Claude/objectives/<slug>/` for the punch list and progress, and
   `C:/Automation/Claude/proof/<slug>/` for proof.

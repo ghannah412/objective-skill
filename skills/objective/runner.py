@@ -212,7 +212,7 @@ def read_result(path):
 def worker_command(run, until, usd):
     prompt = (f"/objective --resume {run['slug']} --auto\n\nPunch list: {run['punchlist']}\n"
               f"This session is stopped at {until} or after ${usd:.2f}, whichever comes first.")
-    return CLAUDE + ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto",
+    return CLAUDE + ["-p", prompt, "--model", "opus", "--output-format", "stream-json", "--verbose", "--permission-mode", "auto",
                      "--permission-prompts", "none", "--strict-mcp-config", "--max-budget-usd", f"{usd:.2f}"]
 
 

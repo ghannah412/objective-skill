@@ -66,6 +66,10 @@ class RunnerTest(unittest.TestCase):
         self.assertIn(words, run["stopped"])
         self.assertEqual((len(self.alerts), self.starts()), (1, starts))
 
+    def test_worker_runs_on_opus(self):
+        command = runner.worker_command(dict(slug="demo", punchlist="p"), "later", 5)
+        self.assertEqual(command[command.index("--model") + 1], "opus")
+
     def test_progress_keeps_going_and_counts_cost(self):
         self.enable()
         runner.tick()
