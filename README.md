@@ -1,7 +1,7 @@
 # /objective
 
-A Claude Code skill: hand Claude an objective instead of a task. It agrees a testable punch list with you, freezes it
-by hash, does the work, has a separate agent grade it, and files proof.
+A Claude Code skill: hand Claude an objective instead of a task. It asks you questions until it can
+say back what you want and you agree, turns that into a testable punch list, freezes it by hash, does the work, has a separate agent grade it, and files proof.
 
 ## What it needs
 

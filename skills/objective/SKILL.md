@@ -1,6 +1,6 @@
 ---
 name: objective
-description: Hand Claude an objective, not a task (Rule 4 from "How Anthropic Engineers ACTUALLY Automate Their Work"). Drafts the checklist of what done looks like, red-teams it, interviews the user to compile it into a specific testable punch list (the contract, frozen by hash after approval), executes the work, has an independent objective-evaluator agent grade the result against the punch list with real tool access, and has an objective-proof agent drop verifiable proof (screenshots, command outputs) into C:/Automation/Claude/proof/. Supports --resume SLUG to continue an approved punch list, and unattended runs over several days within a time and spending limit. Use ONLY when the user explicitly types /objective, optionally followed by the objective text or --resume SLUG, or when runner.py starts it with --resume SLUG --auto.
+description: Hand Claude an objective, not a task (Rule 4 from "How Anthropic Engineers ACTUALLY Automate Their Work"). Asks the user questions in rounds until they confirm it has understood the objective, then drafts the checklist of what done looks like, red-teams it, interviews the user to compile it into a specific testable punch list (the contract, frozen by hash after approval), executes the work, has an independent objective-evaluator agent grade the result against the punch list with real tool access, and has an objective-proof agent drop verifiable proof (screenshots, command outputs) into C:/Automation/Claude/proof/. Supports --resume SLUG to continue an approved punch list, and unattended runs over several days within a time and spending limit. Use ONLY when the user explicitly types /objective, optionally followed by the objective text or --resume SLUG, or when runner.py starts it with --resume SLUG --auto.
 ---
 
 # /objective: Contract, Evaluator, Proof
@@ -24,6 +24,8 @@ Implements the three-part scaffolding from the Anthropic engineers video
         |                                     |
         v                                     |
   PHASE 1: CONTRACT                           |
+  UNDERSTAND: questions in rounds, say it     |
+    back, user confirms or corrects           |
   draft done-checklist --> RED-TEAM agent     |
     --> interview the user --> punchlist.md   |
     --> freeze: Contract-SHA256 stamped       |
@@ -81,13 +83,13 @@ Before every evaluation, and first thing on a `--resume`, read it with the end o
 anything not yet resolved or skipped. The receipt is built from it.
 
 **When to ask** (each is one review point):
-1. The draft checklist, before the user's interview (Phase 1 step 4).
+1. The draft checklist, before the user's interview (Phase 1 step 5).
 2. Each finished piece of work in Phase 3: a group of punch items that stands on its own. Not every edit.
 3. All of it, before the first evaluation.
 4. The fix after a failed evaluation round, before the next round.
 5. Any time you are stuck or choosing between two designs.
 
-**What to send:** the objective and the draft checklist the first time. In the first message after the user approves, the
+**What to send:** the objective, what the user confirmed in Phase 1 step 2, and the draft checklist the first time. In the first message after the user approves, the
 punchlist.md path, telling GPT to read it because the interview may have changed it. After that, the punch items this piece
 covers, the files changed (or the git range), what was run and what it printed, and what you are unsure of. Ask for
 faults that matter, each with an example that fails or a check that can be repeated, and for "no faults" if there
@@ -168,15 +170,35 @@ write it in progress.md, set `State: working`, then `runner.py continue <slug>` 
 they give more) and end the turn. If the contract changed with their approval, use `enable` again instead: it starts
 fresh limits, so ask for them.
 
-## Phase 1: Contract (draft, red-team, then interview)
+## Phase 1: Contract (understand, draft, red-team, then interview)
 
 1. Take the objective from the arguments. If `/objective` was typed with no
    objective, ask the user for it in one message. If the argument is
    `--resume <slug>`, skip to **Resume** below.
-2. Create a slug: lowercase, hyphens, no dates (e.g. `rebuild-landing-page`), and
-   its objective directory (step 6 says where).
-3. DRAFT the done-checklist yourself first: 8-20 candidate criteria covering
-   functionality, quality, edge cases, and delivery. Every criterion must be
+2. UNDERSTAND the objective before drafting anything. The typed objective is where this starts, not what the user
+   means in full. Never skip it because the objective looks clear: a clear one gets a short round.
+   - **Look first.** Read the project's records and the files the objective names, so no question asks for something
+     already written down.
+   - **Ask in rounds** with AskUserQuestion, 2-4 questions a round (in plain text if it isn't available). Each question
+     says what you found or assume, and its options are different things the user could mean, your best guess first.
+     Pick what is still unknown from: why they want it and what happens with the result; who uses it; what they would
+     look at to call it a success; what would disappoint them even if everything worked; what is wrong today; what must
+     stay as it is; which part matters most if not all of it fits. No questions about thresholds, proof or how to build
+     it; those belong to step 6.
+   - **Follow the answers.** Each round comes from what the last one said. An answer that is vague, surprising or
+     contradicts the objective or the project gets a follow-up, not a guess.
+   - **Say it back,** in plain words and in the pop-up itself: what they want and why, what success looks like to them,
+     what is out, and anything you are still assuming. Ask "Is this what you want?", with "Yes" and "Not quite" as
+     options. On a correction, ask about it and say it back again.
+   - **Move on only when they confirm.** If they tell you to stop asking, stop, and list what you are assuming where
+     they will see it at approval. After three rounds with something still open, say what it is and offer a default.
+   - Nobody there to answer (`claude -p`, Task Scheduler): do not guess silently. Draft from your best reading, put each
+     open question and the answer you assumed under `### What the user wants`, and stop at step 9.
+3. Create a slug: lowercase, hyphens, no dates (e.g. `rebuild-landing-page`), and
+   its objective directory (step 7 says where).
+4. DRAFT the done-checklist yourself first, from what the user confirmed in step 2: 8-20 candidate
+   criteria covering functionality, quality, edge cases, and delivery. Everything they said success looks like,
+   and everything that would disappoint them, is covered by a criterion. Every criterion must be
    binary (pass or fail, no "mostly works") and testable by a concrete action
    (a command to run, a file to check, a page to load, a number to count).
    Structural requirements for the draft:
@@ -224,9 +246,9 @@ fresh limits, so ask for them.
    - **Idempotency, when pipeline-shaped.** If the objective builds anything
      that ingests, syncs, or uploads: include "run twice, second run shows 0
      new" as a candidate criterion.
-4. RED-TEAM the draft before showing it to the user. Spawn a fresh
+5. RED-TEAM the draft before showing it to the user. Spawn a fresh
    `general-purpose` agent (run_in_background false) whose prompt contains
-   ONLY the objective text and the draft checklist, with this task: "Write
+   ONLY the objective text, what the user confirmed in step 2 and the draft checklist, with this task: "Write
    the most plausible scenario in which every one of these criteria passes
    and the user is still unhappy with the result. Then list which criteria are
    weak (passable without the objective being met, unverifiable as written,
@@ -235,11 +257,13 @@ fresh limits, so ask for them.
    steps, add missing criteria. Note in punchlist.md that the red-team pass
    ran and what it changed (one line). Send GPT the same task with the draft checklist in the message
    (review point 1 above; punchlist.md doesn't exist yet) and fold in what holds up.
-5. INTERVIEW the user to compile it into the punch list. Use AskUserQuestion in
+6. INTERVIEW the user to compile it into the punch list. Step 2 settled what they want; this settles how it is
+   measured, so do not ask step 2's questions again. If the red team shows the objective itself was misread, go back
+   to step 2. Use AskUserQuestion in
    batches (max 4 questions per call, 1-3 calls). Ask only what changes the
    contract: scope boundaries, measurable thresholds, what proof they want,
    what is explicitly OUT of scope. Do not ask what you can decide yourself.
-6. Write the contract to `objectives/<slug>/punchlist.md` under the current
+7. Write the contract to `objectives/<slug>/punchlist.md` under the current
    project root (create the dir). If cwd is not a project, use
    `C:/Automation/Claude/objectives/<slug>/`. Format:
 
@@ -247,9 +271,14 @@ fresh limits, so ask for them.
    # Punch List: <objective>
    Created: <date from datetime.now(), never the narrative date>
    Status: awaiting-approval | contract-approved | in-progress | evaluated-pass | evaluated-fail
-   Contract-SHA256: <stamped at approval, see step 7>
+   Contract-SHA256: <stamped at approval, see step 8>
 
    ## Contract
+   ### What the user wants
+   <what they confirmed in step 2: the aim and why, what success looks like to them, what would disappoint them,
+   any assumption or open question left. Frozen with the rest. It explains the items; it is not graded itself.>
+
+   ### Punch items
    - [ ] P1. <criterion, binary> | verify: <exact command / check / URL> | proof: <artifact>
    - [ ] P2. ...
 
@@ -269,7 +298,7 @@ fresh limits, so ask for them.
    (Phase 6 appends here)
    ```
 
-7. **Approval and freeze.** Show the user the final punch list and get an
+8. **Approval and freeze.** Show the user the final punch list and get an
    explicit OK before executing. This is the one hard human gate. On OK:
    set Status to `contract-approved` and stamp the freeze hash:
 
@@ -283,7 +312,7 @@ fresh limits, so ask for them.
    and re-open the gate with the user; never edit the contract silently. The
    evaluator recomputes this hash and fails the whole run on drift.
 
-8. **Unattended runs** (`claude -p`, Task Scheduler, Linear agent): stop after
+9. **Unattended runs** (`claude -p`, Task Scheduler, Linear agent): stop after
    writing the punch list with Status `awaiting-approval`. Post the full
    punch list where the user will see it (terminal output here):
 
@@ -292,7 +321,7 @@ fresh limits, so ask for them.
 
    Report where the punch list is and how to resume. Never self-approve.
 
-9. **Hand over to the runner, if the user wants it to run without them.** Ask in the interview: attended or
+10. **Hand over to the runner, if the user wants it to run without them.** Ask in the interview: attended or
    unattended, and if unattended, how many hours and how many dollars at most. He names both numbers; offer a
    suggestion but never fill them in. After approval and the Phase 2 access audit, follow "Running unattended".
 
@@ -300,8 +329,10 @@ fresh limits, so ask for them.
 
 Locate `objectives/<slug>/punchlist.md` (project root first, then
 `C:/Automation/Claude/objectives/<slug>/`). The user explicitly invoking
-resume IS the human approval: if Status is `awaiting-approval`, set it to
-`contract-approved` and stamp Contract-SHA256 now (step 7). If the file has
+resume IS the human approval, unless `### What the user wants` still lists open questions: ask those first
+(step 2), correct the punch list, and get the OK in step 8. Otherwise, if Status is `awaiting-approval`, set it to
+`contract-approved` and stamp Contract-SHA256 now (step 8). An approved contract is not
+re-interviewed. If the file has
 a hash already, verify it with contract_sha.py before proceeding; on
 mismatch, stop and show the user the drift. With `--auto`, or if `runner.py status` lists this run, follow "Running
 unattended" first. Read progress.md, then gpt-status.md and do any GPT

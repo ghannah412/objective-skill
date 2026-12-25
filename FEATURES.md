@@ -5,6 +5,7 @@ Edit on `main`. Opened by typing `/objective` in Claude Code.
 | Feature | File | Grep for |
 |---|---|---|
 | Whole flow, phases 1-6, resume | `skills/objective/SKILL.md` | `## Phase`, `### Resume` |
+| Questions until the objective is understood | `skills/objective/SKILL.md` | `UNDERSTAND`, `### What the user wants` |
 | GPT reviews | `skills/objective/SKILL.md` | `## GPT reviews along the way` |
 | Contract freeze hash | `skills/objective/contract_sha.py` | `contract_sha` |
 | Independent grading | `agents/objective-evaluator.md` | `Step 0`, `## Method` |
